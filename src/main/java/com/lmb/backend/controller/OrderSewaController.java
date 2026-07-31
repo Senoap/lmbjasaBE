@@ -6,7 +6,6 @@ import com.lmb.backend.entity.OrderSewa;
 import com.lmb.backend.enums.StatusOrder;
 import com.lmb.backend.repository.OrderSewaRepository;
 import com.lmb.backend.service.OrderSewaService;
-
 import com.lmb.backend.service.PdfGeneratorService;
 import com.lmb.backend.service.WhatsAppService;
 import jakarta.validation.Valid;
@@ -31,9 +30,14 @@ public class OrderSewaController {
     @Autowired
     private OrderSewaRepository orderSewaRepository;
 
+    @Autowired
+    private PdfGeneratorService pdfGeneratorService;
+
+    @Autowired
+    private WhatsAppService whatsAppService;
+
     @GetMapping
     public ResponseEntity<List<OrderSewaResponseDTO>> getAllOrders() {
-        // Pastikan variabel penampungnya menggunakan OrderSewaResponseDTO
         List<OrderSewaResponseDTO> listOrder = orderSewaService.getAllOrders();
         return ResponseEntity.ok(listOrder);
     }
@@ -74,13 +78,13 @@ public class OrderSewaController {
         }
     }
 
-    // Endpoint Assign 2 Petugas (Hanya Owner)
+    // 👷‍♂️ Endpoint Assign 2 Petugas (Petugas 2 dibuat required = false agar opsional)
     @PostMapping("/{id}/assign")
     public ResponseEntity<?> assignPetugas(
             @PathVariable Long id,
             @RequestParam Long ownerId,
             @RequestParam Long petugas1Id,
-            @RequestParam Long petugas2Id
+            @RequestParam(required = false) Long petugas2Id
     ) {
         try {
             OrderSewa updated = orderSewaService.assignPetugas(id, ownerId, petugas1Id, petugas2Id);
@@ -108,9 +112,6 @@ public class OrderSewaController {
         }
     }
 
-    @Autowired
-    private PdfGeneratorService pdfGeneratorService;
-
     @GetMapping("/{id}/download-invoice")
     public ResponseEntity<byte[]> downloadInvoice(@PathVariable Long id) {
         byte[] pdfBytes = pdfGeneratorService.generateInvoicePdf(id);
@@ -122,59 +123,56 @@ public class OrderSewaController {
         return new ResponseEntity<>(pdfBytes, headers, HttpStatus.OK);
     }
 
-    @Autowired
-    private WhatsAppService whatsAppService;
+    // Endpoint Manual Trigger Kirim WhatsApp Dispatch (Mendukung Petugas 1 & 2)
+    // Endpoint Manual Trigger Kirim WhatsApp Dispatch (Mendukung Petugas 1 & 2)
     @PostMapping("/{id}/send-dispatch-whatsapp")
     public ResponseEntity<?> sendDispatchWhatsApp(@PathVariable Long id) {
         OrderSewa order = orderSewaRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Order sewa tidak ditemukan"));
 
-        // Pastikan ada petugas lapangan yang ditugaskan
-        if (order.getPetugas1() == null) {
-            return ResponseEntity.badRequest().body("Gagal: Petugas lapangan (Petugas 1) belum ditentukan pada order ini!");
+        if (order.getPetugas1() == null && order.getPetugas2() == null) {
+            return ResponseEntity.badRequest().body("Gagal: Belum ada petugas lapangan yang ditentukan pada order ini!");
         }
 
-        String petugasPhone = order.getPetugas1().getKontak(); // Sesuaikan dengan getter nomor telepon di User.java
-        String namaPetugas = order.getPetugas1().getNamaLengkap();
+        boolean sentP1 = false;
+        boolean sentP2 = false;
 
-        if (petugasPhone == null || petugasPhone.trim().isEmpty()) {
-            return ResponseEntity.badRequest().body("Gagal: Nomor telepon petugas lapangan tidak tersedia!");
+        String alamatTujuan = order.getAlamatAcara() != null ? order.getAlamatAcara() : "-";
+        String namaPelanggan = order.getPelanggan() != null ? order.getPelanggan().getNamaPelanggan() :
+                (order.getVendor() != null ? order.getVendor().getNamaVendor() : "-");
+        String telpPelanggan = order.getPelanggan() != null ? order.getPelanggan().getKontak() :
+                (order.getVendor() != null ? order.getVendor().getKontak() : "-");
+
+        String frontendBaseUrl = "http://localhost:5173";
+        String linkUploadBukti = frontendBaseUrl + "/order/" + order.getId() + "/upload-bukti";
+
+        if (order.getPetugas1() != null && order.getPetugas1().getKontak() != null) {
+            String pesanP1 = buildPesanWhatsApp(order.getPetugas1().getNamaLengkap(), order.getId(), namaPelanggan, telpPelanggan, alamatTujuan, linkUploadBukti);
+            sentP1 = whatsAppService.sendTextMessage(order.getPetugas1().getKontak(), pesanP1);
         }
 
-        // Ambil data alamat dari pelanggan
-        String namaPelanggan = order.getPelanggan() != null ? order.getPelanggan().getNamaPelanggan() : "-";
-        String alamatTujuan = order.getPelanggan() != null ? order.getPelanggan().getAlamat() : "-";
-        String telpPelanggan = order.getPelanggan() != null ? order.getPelanggan().getKontak() : "-";
+        if (order.getPetugas2() != null && order.getPetugas2().getKontak() != null) {
+            String pesanP2 = buildPesanWhatsApp(order.getPetugas2().getNamaLengkap(), order.getId(), namaPelanggan, telpPelanggan, alamatTujuan, linkUploadBukti);
+            sentP2 = whatsAppService.sendTextMessage(order.getPetugas2().getKontak(), pesanP2);
+        }
 
-        // Definisikan Base URL Frontend / Aplikasi Lapangan Anda (bisa diatur via application.properties)
-        String frontendBaseUrl = "https://app.lmb.com/lapangan";
-
-        // Tautan aksi cepat untuk petugas
-        String linkUbahStatus = frontendBaseUrl + "/order/" + order.getId() + "/ubah-status";
-        String linkFotoBukti = frontendBaseUrl + "/order/" + order.getId() + "/upload-bukti";
-        String linkSuratJalan = frontendBaseUrl + "/order/" + order.getId() + "/surat-jalan";
-
-        // Format Pesan Surat Perintah Pengantaran
-        String message = "🚨 *SURAT PERINTAH PENGANTARAN* 🚨\n\n" +
-                "Halo *_" + namaPetugas + "_*,\n" +
-                "Anda memiliki tugas pengantaran alat untuk order berikut:\n\n" +
-                "📌 *No. Order:* #" + order.getId() + "\n" +
-                "👤 *Pemesan:* " + namaPelanggan + " (" + telpPelanggan + ")\n" +
-                "📍 *Alamat Tujuan:* " + alamatTujuan + "\n" +
-                "*(Silakan gunakan titik sharelok yang dikirimkan terpisah oleh pelanggan ke WhatsApp)*\n\n" +
-                "🛠️ *AKSI OPERASIONAL LAPANGAN:*\n" +
-                "1️⃣ Ubah Status jadi Terkirim:\n" + linkUbahStatus + "\n\n" +
-                "2️⃣ Upload Foto Bukti Pengiriman:\n" + linkFotoBukti + "\n\n" +
-                "3️⃣ Lihat / Cetak Surat Jalan:\n" + linkSuratJalan + "\n\n" +
-                "Harap selesaikan tugas sesuai SOP perusahaan. Terima kasih!";
-
-        boolean isSent = whatsAppService.sendTextMessage(petugasPhone, message);
-
-        if (isSent) {
-            return ResponseEntity.ok("Surat Perintah Pengantaran berhasil dikirim ke WhatsApp Petugas: " + namaPetugas);
+        if (sentP1 || sentP2) {
+            return ResponseEntity.ok("Notifikasi WhatsApp berhasil dikirim ke petugas lapangan!");
         } else {
             return ResponseEntity.status(500).body("Gagal mengirim pesan melalui WhatsApp Gateway.");
         }
+    }
+
+    // 🛠️ Helper Method untuk menyusun teks pesan WhatsApp
+    private String buildPesanWhatsApp(String namaPetugas, Long orderId, String namaPelanggan, String telpPelanggan, String alamatTujuan, String linkUploadBukti) {
+        return "🚨 *SURAT PERINTAH TUGAS LAPANGAN* 🚨\n\n" +
+                "Halo *_" + namaPetugas + "_*,\n" +
+                "Anda memiliki tugas pengantaran alat untuk order berikut:\n\n" +
+                "📌 *No. Order:* #" + orderId + "\n" +
+                "👤 *Pemesan:* " + namaPelanggan + " (" + telpPelanggan + ")\n" +
+                "📍 *Alamat Acara:* " + alamatTujuan + "\n\n" +
+                "📂 *Upload Bukti Lapangan & Surat Jalan:* \n" + linkUploadBukti + "\n\n" +
+                "Harap selesaikan tugas sesuai SOP perusahaan. Terima kasih!";
     }
 
     // Endpoint untuk mengunduh PDF Surat Jalan
@@ -193,7 +191,7 @@ public class OrderSewaController {
         }
     }
 
-    // Endpoint untuk mengubah status order (misal: KONFIRMASI, PENGAMBILAN, SELESAI, dll)
+    // Endpoint untuk mengubah status order
     @PatchMapping("/{id}/status")
     public ResponseEntity<?> updateStatusOrder(
             @PathVariable Long id,
@@ -206,6 +204,4 @@ public class OrderSewaController {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
     }
-
-
 }

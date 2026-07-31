@@ -49,6 +49,9 @@ public class OrderSewaService {
     @Autowired
     private InvoiceRepository invoiceRepository;
 
+    @Autowired
+    private WhatsAppService whatsAppService;
+
     @Transactional(readOnly = true)
     public List<OrderSewaResponseDTO> getAllOrders() {
         List<OrderSewa> orders = orderSewaRepository.findAll();
@@ -355,7 +358,63 @@ public class OrderSewaService {
         order.setAssignedAt(LocalDateTime.now());
         order.setAssignedBy(owner);
 
-        return orderSewaRepository.save(order);
+        OrderSewa savedOrder = orderSewaRepository.save(order);
+
+        // 🚀 KIRIM OTOMATIS WHATSAPP KE PETUGAS 1 & 2 (TANPA TOTAL BIAYA)
+        kirimNotifikasiAssignmentKePetugas(petugas1, savedOrder);
+        if (petugas2 != null) {
+            kirimNotifikasiAssignmentKePetugas(petugas2, savedOrder);
+        }
+
+        return savedOrder;
+    }
+
+    // Helper private untuk format pesan WhatsApp penugasan lapangan + Link Upload
+    private void kirimNotifikasiAssignmentKePetugas(User petugas, OrderSewa order) {
+        if (petugas.getKontak() == null || petugas.getKontak().trim().isEmpty()) {
+            return; // Lewati jika nomor kontak kosong
+        }
+
+        String namaPelanggan = "-";
+        String telpPelanggan = "-";
+        String alamatTujuan = order.getAlamatAcara() != null ? order.getAlamatAcara() : "-";
+
+        if (order.getPelanggan() != null) {
+            namaPelanggan = order.getPelanggan().getNamaPelanggan();
+            telpPelanggan = order.getPelanggan().getKontak();
+        } else if (order.getVendor() != null) {
+            namaPelanggan = order.getVendor().getNamaVendor();
+            telpPelanggan = order.getVendor().getKontak();
+        }
+
+        String tglAcara = order.getTanggalAcara() != null ? order.getTanggalAcara().toString() : "-";
+        int lamaSewa = order.getLamaSewa() != null ? order.getLamaSewa() : 1;
+        String pic = order.getPic() != null ? order.getPic() : "-";
+
+        // 🔗 Tautan Akses Lapangan (Sesuaikan URL domain frontend Anda)
+        String frontendBaseUrl = "http://localhost:5173";
+        String linkUploadBuktiBarang = frontendBaseUrl + "/order/" + order.getId() + "/upload-bukti";
+        String linkUploadSuratJalan = frontendBaseUrl + "/order/" + order.getId() + "/upload-surat-jalan";
+
+        // Format Pesan WhatsApp (BERSIH DARI TOTAL BIAYA + ADA LINK UPLOAD)
+        String pesan = "🚨 *SURAT PERINTAH TUGAS LAPANGAN* 🚨\n\n" +
+                "Halo *_" + petugas.getNamaLengkap() + "_*,\n" +
+                "Anda telah ditugaskan untuk pengantaran/pengelolaan order berikut:\n\n" +
+                "📌 *No. Order:* #" + order.getId() + "\n" +
+                "👤 *Pemesan:* " + namaPelanggan + " (" + telpPelanggan + ")\n" +
+                "👤 *PIC Lokasi:* " + pic + "\n" +
+                "📅 *Tgl Acara:* " + tglAcara + " (" + lamaSewa + " Hari)\n" +
+                "📍 *Alamat Acara:* " + alamatTujuan + "\n\n" +
+                "📂 *AKSI LAPANGAN & UPLOAD BUKTI:*\n" +
+                "1️⃣ Upload Foto Bukti Pengiriman:\n" + linkUploadBuktiBarang + "\n\n" +
+                "2️⃣ Upload Surat Jalan (Tanda Tangan):\n" + linkUploadSuratJalan + "\n\n" +
+                "Mohon jalankan tugas sesuai SOP perusahaan. Terima kasih!";
+
+        try {
+            whatsAppService.sendTextMessage(petugas.getKontak(), pesan);
+        } catch (Exception e) {
+            System.err.println("Gagal mengirim WhatsApp ke petugas " + petugas.getUsername() + ": " + e.getMessage());
+        }
     }
 
     @Transactional
