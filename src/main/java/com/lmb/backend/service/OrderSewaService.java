@@ -1,0 +1,446 @@
+package com.lmb.backend.service;
+
+import com.lmb.backend.dto.OrderSewaDetailResponseDTO;
+import com.lmb.backend.dto.OrderSewaRequest;
+import com.lmb.backend.dto.OrderSewaResponseDTO;
+import com.lmb.backend.entity.*;
+import com.lmb.backend.enums.StatusInvoice;
+import com.lmb.backend.enums.StatusOrder;
+import com.lmb.backend.enums.TipePelanggan;
+import com.lmb.backend.enums.TipePemesan;
+import com.lmb.backend.repository.*;
+
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.stream.Collectors;
+
+@Service
+public class OrderSewaService {
+
+    @Autowired
+    private OrderSewaRepository orderSewaRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private PelangganRepository pelangganRepository;
+
+    @Autowired
+    private VendorRepository vendorRepository;
+
+    @Autowired
+    private FileStorageService fileStorageService;
+
+    @Autowired
+    private OrderSewaDetailRepository orderSewaDetailRepository;
+
+    @Autowired
+    private BarangRepository barangRepository;
+
+    @Autowired
+    private InvoiceRepository invoiceRepository;
+
+    @Transactional(readOnly = true)
+    public List<OrderSewaResponseDTO> getAllOrders() {
+        List<OrderSewa> orders = orderSewaRepository.findAll();
+
+        return orders.stream().map(order -> {
+            OrderSewaResponseDTO dto = new OrderSewaResponseDTO();
+            dto.setId(order.getId());
+            dto.setNomorOrder("ORD-" + order.getId());
+            dto.setTanggalSewa(order.getTanggalOrder());
+            dto.setTanggalAcara(order.getTanggalAcara());
+            dto.setTanggalOrder(order.getTanggalOrder());
+            dto.setAlamatAcara(order.getAlamatAcara());
+            dto.setPic(order.getPic());
+            dto.setCatatan(order.getCatatan());
+            dto.setLamaSewa(order.getLamaSewa());
+            dto.setTotalNominal(order.getTotalNominal());
+            dto.setStatusOrder(order.getStatusOrder() != null ? order.getStatusOrder().name() : null);
+
+            // Tentukan tipe pelanggan
+            boolean isPerorangan = order.getPelanggan() != null;
+            dto.setTipePelanggan(isPerorangan ? com.lmb.backend.enums.TipePelanggan.PERORANGAN : com.lmb.backend.enums.TipePelanggan.EVENT_ORGANIZER);
+
+            // Mapping Pelanggan & ID-nya
+            if (order.getPelanggan() != null) {
+                dto.setPelangganId(order.getPelanggan().getId());
+                OrderSewaResponseDTO.PelangganInfo pInfo = new OrderSewaResponseDTO.PelangganInfo();
+                pInfo.setId(order.getPelanggan().getId());
+                pInfo.setNamaPelanggan(order.getPelanggan().getNamaPelanggan());
+                pInfo.setKontak(order.getPelanggan().getKontak());
+                pInfo.setAlamat(order.getPelanggan().getAlamat());
+                dto.setPelanggan(pInfo);
+            }
+
+            // Mapping Vendor & ID-nya
+            if (order.getVendor() != null) {
+                dto.setVendorId(order.getVendor().getId());
+                OrderSewaResponseDTO.VendorInfo vInfo = new OrderSewaResponseDTO.VendorInfo();
+                vInfo.setId(order.getVendor().getId());
+                vInfo.setNamaVendor(order.getVendor().getNamaVendor());
+                vInfo.setKontak(order.getVendor().getKontak());
+                vInfo.setAlamat(order.getVendor().getAlamat());
+                dto.setVendor(vInfo);
+            }
+
+            // 👈 MAPPING PETUGAS 1 (Lengkap dengan kurung kurawalnya)
+            if (order.getPetugas1() != null) {
+                OrderSewaResponseDTO.UserInfo p1Info = new OrderSewaResponseDTO.UserInfo();
+                p1Info.setId(order.getPetugas1().getId());
+                p1Info.setNamaLengkap(order.getPetugas1().getNamaLengkap());
+                p1Info.setUsername(order.getPetugas1().getUsername());
+                dto.setPetugas1(p1Info);
+            }
+
+            // 👈 MAPPING PETUGAS 2 (Ditambahkan agar ikut ter-mapping)
+            if (order.getPetugas2() != null) {
+                OrderSewaResponseDTO.UserInfo p2Info = new OrderSewaResponseDTO.UserInfo();
+                p2Info.setId(order.getPetugas2().getId());
+                p2Info.setNamaLengkap(order.getPetugas2().getNamaLengkap());
+                p2Info.setUsername(order.getPetugas2().getUsername());
+                dto.setPetugas2(p2Info);
+            }
+
+            // Mapping Details & barangId
+            List<OrderSewaDetail> details = orderSewaDetailRepository.findByOrderSewaId(order.getId());
+            if (details != null && !details.isEmpty()) {
+                List<OrderSewaResponseDTO.OrderSewaDetailResponseDTO> detailDTOs = details.stream().map(detail -> {
+                    OrderSewaResponseDTO.OrderSewaDetailResponseDTO detailDTO = new OrderSewaResponseDTO.OrderSewaDetailResponseDTO();
+                    detailDTO.setId(detail.getId());
+                    detailDTO.setJumlahSewa(detail.getJumlahSewa());
+
+                    if (detail.getBarang() != null) {
+                        detailDTO.setBarangId(detail.getBarang().getId());
+                        OrderSewaResponseDTO.OrderSewaDetailResponseDTO.BarangInfo bInfo = new OrderSewaResponseDTO.OrderSewaDetailResponseDTO.BarangInfo();
+                        bInfo.setId(detail.getBarang().getId());
+                        bInfo.setNamaBarang(detail.getBarang().getNamaBarang());
+                        detailDTO.setBarang(bInfo);
+                    }
+
+                    return detailDTO;
+                }).collect(Collectors.toList());
+
+                dto.setOrderSewaDetails(detailDTOs);
+            }
+
+            return dto;
+        }).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public OrderSewa createOrder(OrderSewaRequest request) {
+        OrderSewa order = new OrderSewa();
+
+        // 1. Tentukan tipe pemesan & relasi (Pelanggan / Vendor)
+        if (request.getTipePelanggan() == TipePelanggan.PERORANGAN) {
+            order.setTipePemesan(TipePemesan.PELANGGAN);
+
+            if ("BARU".equals(request.getStatusData())) {
+                Pelanggan pelangganBaru = new Pelanggan();
+                pelangganBaru.setNamaPelanggan(request.getNamaBaru());
+                pelangganBaru.setKontak(request.getKontakBaru());
+                pelangganBaru.setAlamat(request.getAlamatBaru());
+                pelangganBaru.setTipePelanggan(TipePelanggan.PERORANGAN);
+                order.setPelanggan(pelangganRepository.save(pelangganBaru));
+            } else {
+                Pelanggan pelanggan = pelangganRepository.findById(request.getPelangganId())
+                        .orElseThrow(() -> new RuntimeException("Pelanggan tidak ditemukan"));
+                order.setPelanggan(pelanggan);
+            }
+            order.setVendor(null);
+
+        } else if (request.getTipePelanggan() == TipePelanggan.EVENT_ORGANIZER) {
+            order.setTipePemesan(TipePemesan.VENDOR);
+
+            if ("BARU".equals(request.getStatusData())) {
+                Vendor vendorBaru = new Vendor();
+                vendorBaru.setNamaVendor(request.getNamaBaru());
+                vendorBaru.setKontak(request.getKontakBaru());
+                vendorBaru.setAlamat(request.getAlamatBaru());
+                order.setVendor(vendorRepository.save(vendorBaru));
+            } else {
+                Vendor vendor = vendorRepository.findById(request.getVendorId())
+                        .orElseThrow(() -> new RuntimeException("Vendor tidak ditemukan"));
+                order.setVendor(vendor);
+            }
+            order.setPelanggan(null);
+        }
+
+        // 2. Tentukan Lama Sewa (Ambil dari request, atau hitung otomatis jika kosong)
+        Integer lamaSewa = request.getLamaSewa();
+        if (lamaSewa == null || lamaSewa <= 0) {
+            long hari = ChronoUnit.DAYS.between(request.getTanggalOrder(), request.getTanggalAcara());
+            lamaSewa = (int) (hari <= 0 ? 1 : hari);
+        }
+        BigDecimal durasiHari = BigDecimal.valueOf(lamaSewa);
+
+        order.setPic(request.getPic());
+        order.setTanggalOrder(request.getTanggalOrder());
+        order.setTanggalAcara(request.getTanggalAcara());
+        order.setAlamatAcara(request.getAlamatAcara());
+        order.setLamaSewa(lamaSewa);
+        order.setCatatan(request.getCatatan());
+        order.setStatusOrder(StatusOrder.BARU);
+
+        // ==========================================================
+        // 3. HITUNG TOTAL NOMINAL BERDASARKAN LAMA SEWA
+        // ==========================================================
+        BigDecimal totalKeseluruhan = BigDecimal.ZERO;
+
+        if (request.getItems() != null && !request.getItems().isEmpty()) {
+            for (var itemReq : request.getItems()) {
+                Barang barang = barangRepository.findById(itemReq.getBarangId())
+                        .orElseThrow(() -> new RuntimeException("Barang dengan ID " + itemReq.getBarangId() + " tidak ditemukan"));
+
+                BigDecimal hargaSatuan = barang.getHargaSewaPerHari();
+                BigDecimal jumlah = BigDecimal.valueOf(itemReq.getJumlahSewa());
+
+                BigDecimal subtotal = hargaSatuan.multiply(jumlah).multiply(durasiHari);
+                totalKeseluruhan = totalKeseluruhan.add(subtotal);
+            }
+        }
+
+        order.setTotalNominal(request.getTotalNominal() != null ? request.getTotalNominal() : totalKeseluruhan);
+
+        // 4. Simpan header order
+        OrderSewa savedOrder = orderSewaRepository.save(order);
+
+        // 5. Simpan detail item barang sewa
+        if (request.getItems() != null && !request.getItems().isEmpty()) {
+            for (var itemReq : request.getItems()) {
+                Barang barang = barangRepository.findById(itemReq.getBarangId()).get();
+                BigDecimal hargaSatuan = barang.getHargaSewaPerHari();
+                BigDecimal jumlah = BigDecimal.valueOf(itemReq.getJumlahSewa());
+                BigDecimal subtotal = hargaSatuan.multiply(jumlah).multiply(durasiHari);
+
+                OrderSewaDetail detail = new OrderSewaDetail();
+                detail.setOrderSewa(savedOrder);
+                detail.setBarang(barang);
+                detail.setJumlahSewa(itemReq.getJumlahSewa());
+                detail.setHargaSatuan(hargaSatuan);
+                detail.setSubtotal(subtotal);
+
+                orderSewaDetailRepository.save(detail);
+            }
+        }
+
+        return savedOrder;
+    }
+
+    // ==========================================
+    // UPDATE ORDER SEWA
+    // ==========================================
+    @Transactional
+    public OrderSewa updateOrder(Long id, OrderSewaRequest request) {
+        OrderSewa order = orderSewaRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Order sewa dengan ID " + id + " tidak ditemukan"));
+
+        if (request.getTipePelanggan() == TipePelanggan.PERORANGAN) {
+            order.setTipePemesan(TipePemesan.PELANGGAN);
+
+            if ("BARU".equals(request.getStatusData())) {
+                Pelanggan pelangganBaru = new Pelanggan();
+                pelangganBaru.setNamaPelanggan(request.getNamaBaru());
+                pelangganBaru.setKontak(request.getKontakBaru());
+                pelangganBaru.setAlamat(request.getAlamatBaru());
+                pelangganBaru.setTipePelanggan(TipePelanggan.PERORANGAN);
+                order.setPelanggan(pelangganRepository.save(pelangganBaru));
+            } else {
+                Pelanggan pelanggan = pelangganRepository.findById(request.getPelangganId())
+                        .orElseThrow(() -> new RuntimeException("Pelanggan tidak ditemukan"));
+                order.setPelanggan(pelanggan);
+            }
+            order.setVendor(null);
+
+        } else if (request.getTipePelanggan() == TipePelanggan.EVENT_ORGANIZER) {
+            order.setTipePemesan(TipePemesan.VENDOR);
+
+            if ("BARU".equals(request.getStatusData())) {
+                Vendor vendorBaru = new Vendor();
+                vendorBaru.setNamaVendor(request.getNamaBaru());
+                vendorBaru.setKontak(request.getKontakBaru());
+                vendorBaru.setAlamat(request.getAlamatBaru());
+                order.setVendor(vendorRepository.save(vendorBaru));
+            } else {
+                Vendor vendor = vendorRepository.findById(request.getVendorId())
+                        .orElseThrow(() -> new RuntimeException("Vendor tidak ditemukan"));
+                order.setVendor(vendor);
+            }
+            order.setPelanggan(null);
+        }
+
+        Integer lamaSewa = request.getLamaSewa();
+        if (lamaSewa == null || lamaSewa <= 0) {
+            long hari = ChronoUnit.DAYS.between(request.getTanggalOrder(), request.getTanggalAcara());
+            lamaSewa = (int) (hari <= 0 ? 1 : hari);
+        }
+        BigDecimal durasiHari = BigDecimal.valueOf(lamaSewa);
+
+        order.setPic(request.getPic());
+        order.setTanggalOrder(request.getTanggalOrder());
+        order.setTanggalAcara(request.getTanggalAcara());
+        order.setAlamatAcara(request.getAlamatAcara());
+        order.setLamaSewa(lamaSewa);
+        order.setCatatan(request.getCatatan());
+
+        // Hapus detail lama
+        orderSewaDetailRepository.deleteByOrderSewaId(id);
+
+        BigDecimal totalKeseluruhan = BigDecimal.ZERO;
+
+        if (request.getItems() != null && !request.getItems().isEmpty()) {
+            for (var itemReq : request.getItems()) {
+                Barang barang = barangRepository.findById(itemReq.getBarangId())
+                        .orElseThrow(() -> new RuntimeException("Barang dengan ID " + itemReq.getBarangId() + " tidak ditemukan"));
+
+                BigDecimal hargaSatuan = barang.getHargaSewaPerHari();
+                BigDecimal jumlah = BigDecimal.valueOf(itemReq.getJumlahSewa());
+
+                BigDecimal subtotal = hargaSatuan.multiply(jumlah).multiply(durasiHari);
+                totalKeseluruhan = totalKeseluruhan.add(subtotal);
+
+                OrderSewaDetail detail = new OrderSewaDetail();
+                detail.setOrderSewa(order);
+                detail.setBarang(barang);
+                detail.setJumlahSewa(itemReq.getJumlahSewa());
+                detail.setHargaSatuan(hargaSatuan);
+                detail.setSubtotal(subtotal);
+
+                orderSewaDetailRepository.save(detail);
+            }
+        }
+
+        order.setTotalNominal(request.getTotalNominal() != null ? request.getTotalNominal() : totalKeseluruhan);
+        return orderSewaRepository.save(order);
+    }
+
+    @Transactional
+    public void deleteOrder(Long id) {
+        OrderSewa order = orderSewaRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Order sewa dengan ID " + id + " tidak ditemukan"));
+        orderSewaDetailRepository.deleteByOrderSewaId(id);
+        orderSewaRepository.delete(order);
+    }
+
+    @Transactional
+    public OrderSewa assignPetugas(Long orderId, Long ownerId, Long petugas1Id, Long petugas2Id) {
+        OrderSewa order = orderSewaRepository.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order sewa tidak ditemukan"));
+
+        User owner = userRepository.findById(ownerId)
+                .orElseThrow(() -> new RuntimeException("Owner tidak ditemukan"));
+
+        User petugas1 = userRepository.findById(petugas1Id)
+                .orElseThrow(() -> new RuntimeException("Petugas 1 tidak ditemukan"));
+
+        // Petugas 2 dibuat opsional (bisa null)
+        User petugas2 = null;
+        if (petugas2Id != null) {
+            petugas2 = userRepository.findById(petugas2Id)
+                    .orElseThrow(() -> new RuntimeException("Petugas 2 tidak ditemukan"));
+        }
+
+        order.setPetugas1(petugas1);
+        order.setPetugas2(petugas2);
+        order.setAssignedAt(LocalDateTime.now());
+        order.setAssignedBy(owner);
+
+        return orderSewaRepository.save(order);
+    }
+
+    @Transactional
+    public OrderSewa updateTerkirim(Long orderId, MultipartFile fotoBarang, MultipartFile fotoSuratJalan) {
+        OrderSewa order = orderSewaRepository.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order sewa tidak ditemukan"));
+
+        try {
+            String namaFileBarang = System.currentTimeMillis() + "_" + fotoBarang.getOriginalFilename();
+            String namaFileSuratJalan = System.currentTimeMillis() + "_" + fotoSuratJalan.getOriginalFilename();
+
+            order.setFotoBarangDiturunkan(namaFileBarang);
+            order.setFotoSuratJalan(namaFileSuratJalan);
+            order.setStatusOrder(StatusOrder.TERKIRIM);
+            order.setWaktuTerkirim(LocalDateTime.now());
+        } catch (Exception e) {
+            throw new RuntimeException("Gagal mengunggah foto bukti: " + e.getMessage());
+        }
+
+        return orderSewaRepository.save(order);
+    }
+
+    // ==========================================
+    // UPDATE STATUS ORDER (DENGAN VALIDASI & AUTO INVOICE)
+    // ==========================================
+    @Transactional
+    public OrderSewa updateStatusOrder(Long id, StatusOrder statusBaru) {
+        OrderSewa order = orderSewaRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Order sewa dengan ID " + id + " tidak ditemukan"));
+
+        StatusOrder statusLama = order.getStatusOrder();
+
+        // 🛡️ Validasi Alur Status (State Machine)
+        if (statusLama == StatusOrder.DIBATALKAN || statusLama == StatusOrder.SELESAI) {
+            throw new RuntimeException("Order yang sudah " + statusLama + " tidak dapat diubah statusnya lagi.");
+        }
+
+        if (statusLama == StatusOrder.BARU && statusBaru != StatusOrder.KONFIRMASI) {
+            throw new RuntimeException("Status BARU hanya bisa diubah ke KONFIRMASI.");
+        }
+        if (statusLama == StatusOrder.KONFIRMASI && statusBaru != StatusOrder.DIKIRIM && statusBaru != StatusOrder.DIBATALKAN) {
+            throw new RuntimeException("Status KONFIRMASI hanya bisa diubah ke DIKIRIM atau DIBATALKAN.");
+        }
+        if (statusLama == StatusOrder.DIKIRIM && statusBaru != StatusOrder.TERKIRIM) {
+            throw new RuntimeException("Status DIKIRIM hanya bisa diubah ke TERKIRIM.");
+        }
+        if (statusLama == StatusOrder.TERKIRIM && statusBaru != StatusOrder.PENGAMBILAN) {
+            throw new RuntimeException("Status TERKIRIM hanya bisa diubah ke PENGAMBILAN.");
+        }
+        if (statusLama == StatusOrder.PENGAMBILAN && statusBaru != StatusOrder.SELESAI) {
+            throw new RuntimeException("Status PENGAMBILAN hanya bisa diubah ke SELESAI.");
+        }
+
+        order.setStatusOrder(statusBaru);
+        OrderSewa savedOrder = orderSewaRepository.save(order);
+
+        // 🚀 Jika status berubah menjadi SELESAI, buat Invoice secara otomatis
+        if (statusBaru == StatusOrder.SELESAI) {
+            buatInvoiceOtomatis(savedOrder);
+        }
+
+        return savedOrder;
+    }
+
+    // Helper untuk membuat invoice otomatis
+    private void buatInvoiceOtomatis(OrderSewa order) {
+        boolean invoiceSudahAda = invoiceRepository.existsByOrderSewaId(order.getId());
+        if (!invoiceSudahAda) {
+            Invoice invoice = new Invoice();
+            invoice.setOrderSewa(order);
+
+            // Buat nomor invoice otomatis (misal: INV-{timestamp}-{idOrder})
+            invoice.setNoInvoice("INV-" + System.currentTimeMillis() + "-" + order.getId());
+
+            // Set nominal tagihan (pastikan field totalTagihan sudah ada di Invoice.java)
+            invoice.setTotalTagihan(order.getTotalNominal());
+
+            // Sesuai dengan enum di entity kamu (StatusInvoice.UNPAID)
+            invoice.setStatusInvoice(StatusInvoice.UNPAID);
+
+            invoice.setTanggalInvoice(LocalDateTime.now());
+            // Jatuh tempo bisa di-set misal 7 hari dari sekarang (opsional)
+            invoice.setJatuhTempo(LocalDateTime.now().plusDays(7));
+
+            invoiceRepository.save(invoice);
+        }
+    }
+}
