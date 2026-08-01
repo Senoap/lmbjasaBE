@@ -70,6 +70,7 @@ public class OrderSewaService {
             dto.setTotalNominal(order.getTotalNominal());
             dto.setStatusOrder(order.getStatusOrder() != null ? order.getStatusOrder().name() : null);
 
+            dto.setNomorInvoice(generateNomorInvoice(order));
             // Tentukan tipe pelanggan
             boolean isPerorangan = order.getPelanggan() != null;
             dto.setTipePelanggan(isPerorangan ? com.lmb.backend.enums.TipePelanggan.PERORANGAN : com.lmb.backend.enums.TipePelanggan.EVENT_ORGANIZER);
@@ -479,27 +480,53 @@ public class OrderSewaService {
         return savedOrder;
     }
 
-    // Helper untuk membuat invoice otomatis
+    // 🚀 Update method buatInvoiceOtomatis agar aman jika request bernilai null
     private void buatInvoiceOtomatis(OrderSewa order) {
+        buatInvoiceOtomatis(order, null);
+    }
+
+    private void buatInvoiceOtomatis(OrderSewa order, OrderSewaRequest request) {
         boolean invoiceSudahAda = invoiceRepository.existsByOrderSewaId(order.getId());
         if (!invoiceSudahAda) {
             Invoice invoice = new Invoice();
             invoice.setOrderSewa(order);
-
-            // Buat nomor invoice otomatis (misal: INV-{timestamp}-{idOrder})
-            invoice.setNoInvoice("INV-" + System.currentTimeMillis() + "-" + order.getId());
-
-            // Set nominal tagihan (pastikan field totalTagihan sudah ada di Invoice.java)
+            invoice.setNoInvoice(null);
             invoice.setTotalTagihan(order.getTotalNominal());
-
-            // Sesuai dengan enum di entity kamu (StatusInvoice.UNPAID)
             invoice.setStatusInvoice(StatusInvoice.UNPAID);
-
             invoice.setTanggalInvoice(LocalDateTime.now());
-            // Jatuh tempo bisa di-set misal 7 hari dari sekarang (opsional)
-            invoice.setJatuhTempo(LocalDateTime.now().plusDays(7));
+
+            // Tentukan jumlah hari jatuh tempo (Ambil dari request, jika null pakai default 3 hari)
+            int hariJatuhTempo = (request != null && request.getJatuhTempoHari() != null && request.getJatuhTempoHari() > 0)
+                    ? request.getJatuhTempoHari()
+                    : 3;
+
+            invoice.setJatuhTempo(LocalDateTime.now().plusDays(hariJatuhTempo));
 
             invoiceRepository.save(invoice);
         }
+    }
+
+    // 🛠️ Helper Backend: Menghasilkan Format Nomor Invoice (Contoh: INV-001/VII/3126)
+    public String generateNomorInvoice(OrderSewa order) {
+        if (order == null || order.getId() == null) return "-";
+
+        // 1. 3 digit nomor order (padding 0 di depan)
+        String paddedId = String.format("%03d", order.getId());
+
+        // 2. Ambil tanggal acuan (prioritas waktu terkirim, jika kosong pakai tanggal order)
+        java.time.LocalDate date = order.getWaktuTerkirim() != null
+                ? order.getWaktuTerkirim().toLocalDate()
+                : (order.getTanggalOrder() != null ? order.getTanggalOrder() : java.time.LocalDate.now());
+
+        // 3. Konversi bulan ke Romawi
+        int monthValue = date.getMonthValue();
+        String[] romanMonths = {"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"};
+        String romanMonth = (monthValue >= 1 && monthValue <= 12) ? romanMonths[monthValue] : "I";
+
+        // 4. Format ddYY (Hari 2 digit + 2 digit tahun terakhir)
+        java.time.format.DateTimeFormatter dtf = java.time.format.DateTimeFormatter.ofPattern("ddyy");
+        String ddYY = date.format(dtf);
+
+        return "INV-" + paddedId + "/" + romanMonth + "/" + ddYY;
     }
 }

@@ -30,6 +30,8 @@ public class OrderSewaResponseDTO {
     private UserInfo petugas1;
     private UserInfo petugas2;
 
+    private String nomorInvoice;
+
     // ================= Getters & Setters Utama =================
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -88,6 +90,14 @@ public class OrderSewaResponseDTO {
 
     public UserInfo getPetugas2() { return petugas2; }
     public void setPetugas2(UserInfo petugas2) { this.petugas2 = petugas2; }
+
+    public String getNomorInvoice() {
+        return nomorInvoice;
+    }
+
+    public void setNomorInvoice(String nomorInvoice) {
+        this.nomorInvoice = nomorInvoice;
+    }
 
 
     // ================= Inner Classes (Wajib di dalam kurung kurawal utama class OrderSewaResponseDTO) =================

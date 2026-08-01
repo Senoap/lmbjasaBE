@@ -19,7 +19,7 @@ public class Invoice {
     @JoinColumn(name = "order_sewa_id", nullable = false)
     private OrderSewa orderSewa;
 
-    @Column(nullable = false, unique = true, length = 50)
+    @Column(unique = true, length = 50)
     private String noInvoice;
 
     @Column(name = "tanggal_invoice")

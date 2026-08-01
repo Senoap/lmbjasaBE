@@ -41,4 +41,14 @@ public class OrderSewaRequest {
         private Long barangId;
         private Integer jumlahSewa;
     }
+    // Di dalam OrderSewaRequest.java
+    private Integer jatuhTempoHari; // Opsional, default nanti di-set 3 hari
+
+    public Integer getJatuhTempoHari() {
+        return jatuhTempoHari;
+    }
+
+    public void setJatuhTempoHari(Integer jatuhTempoHari) {
+        this.jatuhTempoHari = jatuhTempoHari;
+    }
 }

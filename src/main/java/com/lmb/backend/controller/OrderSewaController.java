@@ -124,7 +124,6 @@ public class OrderSewaController {
     }
 
     // Endpoint Manual Trigger Kirim WhatsApp Dispatch (Mendukung Petugas 1 & 2)
-    // Endpoint Manual Trigger Kirim WhatsApp Dispatch (Mendukung Petugas 1 & 2)
     @PostMapping("/{id}/send-dispatch-whatsapp")
     public ResponseEntity<?> sendDispatchWhatsApp(@PathVariable Long id) {
         OrderSewa order = orderSewaRepository.findById(id)
@@ -199,6 +198,23 @@ public class OrderSewaController {
     ) {
         try {
             OrderSewa updated = orderSewaService.updateStatusOrder(id, status);
+            return ResponseEntity.ok(updated);
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    @PatchMapping("/{id}/status-invoice")
+    public ResponseEntity<?> updateStatusInvoice(
+            @PathVariable Long id,
+            @RequestParam com.lmb.backend.enums.StatusInvoice statusInvoice
+    ) {
+        try {
+            OrderSewa order = orderSewaRepository.findById(id)
+                    .orElseThrow(() -> new RuntimeException("Order sewa tidak ditemukan"));
+
+            order.setStatusInvoice(statusInvoice);
+            OrderSewa updated = orderSewaRepository.save(order);
             return ResponseEntity.ok(updated);
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(e.getMessage());

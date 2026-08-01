@@ -2,6 +2,7 @@ package com.lmb.backend.entity;
 
 import com.lmb.backend.enums.StatusOrder;
 import com.lmb.backend.enums.TipePemesan;
+import com.lmb.backend.enums.StatusInvoice;
 
 import jakarta.persistence.*;
 
@@ -90,4 +91,16 @@ public class OrderSewa {
     @OneToMany(mappedBy = "orderSewa", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     @JsonManagedReference
     private List<OrderSewaDetail> orderSewaDetails;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status_invoice", length = 20)
+    private StatusInvoice statusInvoice = StatusInvoice.UNPAID; // Default UNPAID
+
+    public StatusInvoice getStatusInvoice() {
+        return statusInvoice;
+    }
+
+    public void setStatusInvoice(StatusInvoice statusInvoice) {
+        this.statusInvoice = statusInvoice;
+    }
 }
