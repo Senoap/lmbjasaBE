@@ -25,21 +25,18 @@ public class InvoiceService {
     @Autowired
     private OrderSewaRepository orderSewaRepository;
 
-    // 1. Ambil List Invoice (Otomatis masukkan order SELESAI ke tbl_invoice jika belum ada, dengan noInvoice = null)
+    // 1. Ambil List Invoice (Otomatis masukkan order SELESAI ke tbl_invoice jika belum ada)
     @Transactional
     public List<InvoiceResponseDTO> getAllInvoices() {
-        // Cari semua order yang statusnya SELESAI
         List<OrderSewa> finishedOrders = orderSewaRepository.findByStatusOrder(StatusOrder.SELESAI);
 
         for (OrderSewa order : finishedOrders) {
-            // Cek apakah order ini sudah ada di tbl_invoice
             boolean exists = invoiceRepository.findByOrderSewaId(order.getId()).isPresent();
             if (!exists) {
-                // Jika belum ada, otomatis simpan ke tbl_invoice TANPA nomor invoice (null)
                 Invoice invoice = new Invoice();
                 invoice.setOrderSewa(order);
-                invoice.setNoInvoice(null); // Belum ada nomor invoice
-                invoice.setStatusInvoice(StatusInvoice.UNPAID); // Status awal masuk
+                invoice.setNoInvoice(null);
+                invoice.setStatusInvoice(StatusInvoice.UNPAID);
                 invoice.setTotalTagihan(order.getTotalNominal());
                 invoice.setJatuhTempo(LocalDateTime.now().plusDays(3));
 
@@ -47,7 +44,6 @@ public class InvoiceService {
             }
         }
 
-        // Kembalikan semua data yang sudah ada di tbl_invoice
         List<Invoice> invoices = invoiceRepository.findAll();
         return invoices.stream().map(this::convertToDTO).collect(Collectors.toList());
     }
@@ -60,12 +56,10 @@ public class InvoiceService {
 
         StatusInvoice currentStatus = invoice.getStatusInvoice();
 
-        // Validasi transisi status
         if (!validateStatusTransition(currentStatus, newStatus)) {
             throw new RuntimeException("Perubahan status dari " + currentStatus + " ke " + newStatus + " tidak diizinkan.");
         }
 
-        // Jika status diubah menjadi PROCESSINGPAID dan noInvoice masih kosong/null
         if (newStatus == StatusInvoice.PROCESSINGPAID && (invoice.getNoInvoice() == null || invoice.getNoInvoice().isEmpty())) {
             String generatedNo = generateInvoiceNumber(invoice.getId());
             invoice.setNoInvoice(generatedNo);
@@ -89,15 +83,21 @@ public class InvoiceService {
 
     // --- HELPER METHODS ---
 
+    // 💡 HANYA ADA SATU METODE convertToDTO YANG BERSIH DAN LENGKAP
     private InvoiceResponseDTO convertToDTO(Invoice invoice) {
         InvoiceResponseDTO dto = new InvoiceResponseDTO();
         dto.setId(invoice.getId());
         dto.setNoInvoice(invoice.getNoInvoice() != null ? invoice.getNoInvoice() : "Belum Tersedia");
+        dto.setStatusInvoice(invoice.getStatusInvoice()); // Set enum status invoice
 
         OrderSewa order = invoice.getOrderSewa();
         if (order != null) {
             dto.setOrderSewaId(order.getId());
-            dto.setTanggalAcara(order.getTanggalAcara()); // 👈 Ambil tanggal acara dari order sewa
+            dto.setTanggalAcara(order.getTanggalAcara());
+
+            // Mapping data tambahan agar tampil di frontend
+            dto.setTipePelanggan(order.getTipePemesan() != null ? order.getTipePemesan().name() : "-");
+            dto.setAlamatAcara(order.getAlamatAcara());
 
             // Cek apakah pemesan dari Pelanggan atau Vendor (Partner)
             String namaPihak = "-";
@@ -111,6 +111,8 @@ public class InvoiceService {
             dto.setOrderSewaId(null);
             dto.setTanggalAcara(null);
             dto.setNamaPelanggan("-");
+            dto.setTipePelanggan(null);
+            dto.setAlamatAcara(null);
         }
 
         dto.setTotalTagihan(invoice.getTotalTagihan());
