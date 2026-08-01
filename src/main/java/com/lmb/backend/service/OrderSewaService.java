@@ -500,7 +500,7 @@ public class OrderSewaService {
                     ? request.getJatuhTempoHari()
                     : 3;
 
-            invoice.setJatuhTempo(LocalDateTime.now().plusDays(hariJatuhTempo));
+            invoice.setJatuhTempo(null);
 
             invoiceRepository.save(invoice);
         }

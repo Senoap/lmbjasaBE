@@ -13,6 +13,7 @@ public class InvoiceResponseDTO {
     private Long orderSewaId;
     private String namaPelanggan;
     private LocalDate tanggalAcara;
+    private LocalDateTime jatuhTempo; // 👈 WAJIB ADA: Field untuk tanggal jatuh tempo
     private BigDecimal totalTagihan;
     private String status;
     private LocalDateTime tanggalDibuat;
@@ -31,7 +32,6 @@ public class InvoiceResponseDTO {
     public String getNoInvoice() { return noInvoice; }
     public void setNoInvoice(String noInvoice) { this.noInvoice = noInvoice; }
 
-    // 👇 Getter & Setter untuk statusInvoice yang sebelumnya tertinggal
     public StatusInvoice getStatusInvoice() { return statusInvoice; }
     public void setStatusInvoice(StatusInvoice statusInvoice) { this.statusInvoice = statusInvoice; }
 
@@ -43,6 +43,10 @@ public class InvoiceResponseDTO {
 
     public LocalDate getTanggalAcara() { return tanggalAcara; }
     public void setTanggalAcara(LocalDate tanggalAcara) { this.tanggalAcara = tanggalAcara; }
+
+    // 👇 WAJIB ADA: Getter & Setter Jatuh Tempo
+    public LocalDateTime getJatuhTempo() { return jatuhTempo; }
+    public void setJatuhTempo(LocalDateTime jatuhTempo) { this.jatuhTempo = jatuhTempo; }
 
     public BigDecimal getTotalTagihan() { return totalTagihan; }
     public void setTotalTagihan(BigDecimal totalTagihan) { this.totalTagihan = totalTagihan; }
@@ -59,7 +63,6 @@ public class InvoiceResponseDTO {
     public String getAlamatAcara() { return alamatAcara; }
     public void setAlamatAcara(String alamatAcara) { this.alamatAcara = alamatAcara; }
 
-    // 👇 Hanya ada 1 (satu) deklarasi untuk orderSewa
     public OrderSewaResponseDTO getOrderSewa() { return orderSewa; }
     public void setOrderSewa(OrderSewaResponseDTO orderSewa) { this.orderSewa = orderSewa; }
 }
