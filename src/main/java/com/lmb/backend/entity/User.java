@@ -33,4 +33,8 @@ public class User {
 
     @Column(name = "special_delete_access")
     private Boolean specialDeleteAccess = false;
+
+    // Di dalam class User.java
+    @Column(name = "is_first_login")
+    private Boolean isFirstLogin = true; // Default true untuk user baru
 }

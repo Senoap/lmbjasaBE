@@ -39,36 +39,39 @@ public class AuthController {
                         "message", "Login Super Admin berhasil!",
                         "userId", admin.getId(),
                         "namaLengkap", admin.getNamaLengkap(),
-                        "role", admin.getRoleUser()
+                        "role", admin.getRoleUser(),
+                        "isFirstLogin", false // Super admin biasanya dianggap aman / tidak wajib
                 ));
             }
         }
 
-        // 2. Jika tidak ditemukan di Super Admin, cek ke tabel User biasa (tbl_user / karyawan / customer)
+        // 2. Jika tidak ditemukan di Super Admin, cek ke tabel User biasa
+        // 2. Jika tidak ditemukan di Super Admin, cek ke tabel User biasa
         Optional<User> userOpt = userRepository.findByUsername(request.getUsername());
         if (userOpt.isPresent()) {
             User user = userOpt.get();
 
-            // Gunakan encoder.matches karena password user sudah di-hash pakai BCrypt saat register
             if (user.getPassword() != null && encoder.matches(request.getPassword(), user.getPassword())) {
-
-                // AMBIL ROLE ASLI DARI DATABASE (Relasi User -> Role)
-                String roleName = "CUSTOMER"; // Default amannya
+                String roleName = "CUSTOMER";
                 if (user.getRole() != null && user.getRole().getNamaRole() != null) {
-                    roleName = user.getRole().getNamaRole(); // Bisa jadi OWNER, ADMIN, CUSTOMER, dll.
+                    roleName = user.getRole().getNamaRole();
                 }
+
+                // 🛑 CEK AMAN: Hindari null dengan memberikan nilai default
+                String namaLengkap = user.getNamaLengkap() != null ? user.getNamaLengkap() : "";
+                boolean isFirstLogin = user.getIsFirstLogin() != null ? user.getIsFirstLogin() : false;
 
                 return ResponseEntity.ok(Map.of(
                         "status", "success",
                         "message", "Login berhasil!",
                         "userId", user.getId(),
-                        "namaLengkap", user.getNamaLengkap(),
-                        "role", roleName // <-- Role-nya sekarang dinamis sesuai database!
+                        "namaLengkap", namaLengkap,
+                        "role", roleName,
+                        "isFirstLogin", isFirstLogin // 👈 Aman dari NullPointerException
                 ));
             }
         }
 
-        // Jika kombinasi username dan password tidak ditemukan di kedua tabel
         return ResponseEntity.status(401).body(Map.of(
                 "status", "error",
                 "message", "Username atau password salah!"
@@ -84,7 +87,7 @@ public class AuthController {
         ));
     }
 
-    // Endpoint Ganti Password
+    // Endpoint Ganti Password Standar (Dengan verifikasi password lama)
     @PostMapping("/change-password")
     public ResponseEntity<?> changePassword(@RequestBody ChangePasswordRequest request) {
         Optional<User> userOpt = userRepository.findById(request.getUserId());
@@ -92,8 +95,8 @@ public class AuthController {
         if (userOpt.isPresent()) {
             User user = userOpt.get();
 
-            if (user.getPassword() != null && user.getPassword().equals(request.getOldPassword())) {
-                user.setPassword(request.getNewPassword());
+            if (user.getPassword() != null && encoder.matches(request.getOldPassword(), user.getPassword())) {
+                user.setPassword(encoder.encode(request.getNewPassword()));
                 userRepository.save(user);
 
                 return ResponseEntity.ok(Map.of(
@@ -106,6 +109,34 @@ public class AuthController {
                         "message", "Password lama salah!"
                 ));
             }
+        }
+
+        return ResponseEntity.status(404).body(Map.of(
+                "status", "error",
+                "message", "Pengguna tidak ditemukan!"
+        ));
+    }
+
+    // Endpoint Ganti Password Wajib untuk Login Pertama Kali (Tanpa Password Lama)
+    @PostMapping("/change-password-first-time")
+    public ResponseEntity<?> changePasswordFirstTime(@RequestBody ChangePasswordRequest request) {
+        Optional<User> userOpt = userRepository.findById(request.getUserId());
+
+        if (userOpt.isPresent()) {
+            User user = userOpt.get();
+
+            // 1. Enkripsi dan simpan password baru
+            user.setPassword(encoder.encode(request.getNewPassword()));
+
+            // 2. 🛑 KUNCI UTAMA: Ubah isFirstLogin jadi false agar user tidak terkunci lagi di masa depan
+            user.setIsFirstLogin(false);
+
+            userRepository.save(user);
+
+            return ResponseEntity.ok(Map.of(
+                    "status", "success",
+                    "message", "Password wajib berhasil diubah!"
+            ));
         }
 
         return ResponseEntity.status(404).body(Map.of(
