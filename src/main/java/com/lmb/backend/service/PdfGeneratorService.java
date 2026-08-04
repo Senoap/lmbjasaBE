@@ -22,12 +22,49 @@ public class PdfGeneratorService {
     @Autowired
     private CompanyProfileRepository companyProfileRepository;
 
+    // Helper untuk mengambil profil perusahaan (ambil data pertama)
+    private CompanyProfile getCompanyProfile() {
+        return companyProfileRepository.findAll().stream().findFirst()
+                .orElseGet(CompanyProfile::new);
+    }
+
+    // Helper reusable untuk Header PDF (Logo & Identitas Perusahaan)
+    private void addHeaderCompanyInfo(Document document, CompanyProfile company) throws DocumentException {
+        // Render Logo jika URL-nya tersedia
+        if (company.getLogoUrl() != null && !company.getLogoUrl().isEmpty()) {
+            try {
+                Image logo = Image.getInstance(company.getLogoUrl());
+                logo.scaleToFit(60, 60);
+                logo.setAlignment(Element.ALIGN_CENTER);
+                document.add(logo);
+            } catch (Exception e) {
+                // Abaikan jika gambar logo gagal dimuat/invalid URL
+            }
+        }
+
+        Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16);
+        Font normalFont = FontFactory.getFont(FontFactory.HELVETICA, 10);
+
+        Paragraph kompName = new Paragraph(company.getNamaPerusahaan() != null ? company.getNamaPerusahaan() : "RENTAL ALAT", titleFont);
+        kompName.setAlignment(Element.ALIGN_CENTER);
+        document.add(kompName);
+
+        Paragraph kompAddress = new Paragraph(company.getAlamat() != null ? company.getAlamat() : "-", normalFont);
+        kompAddress.setAlignment(Element.ALIGN_CENTER);
+        document.add(kompAddress);
+
+        Paragraph kompContact = new Paragraph("Telp: " + (company.getTelepon() != null ? company.getTelepon() : "-") + " | Email: " + (company.getEmail() != null ? company.getEmail() : "-"), normalFont);
+        kompContact.setAlignment(Element.ALIGN_CENTER);
+        document.add(kompContact);
+
+        document.add(new Paragraph("\n----------------------------------------------------------------------------------------------------------------------------------\n"));
+    }
+
     public byte[] generateInvoicePdf(Long orderId) {
         OrderSewa order = orderSewaRepository.findById(orderId)
                 .orElseThrow(() -> new RuntimeException("Order sewa tidak ditemukan"));
 
-        CompanyProfile company = companyProfileRepository.findAll().stream().findFirst()
-                .orElseGet(CompanyProfile::new);
+        CompanyProfile company = getCompanyProfile();
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Document document = new Document(PageSize.A4);
@@ -36,24 +73,11 @@ public class PdfGeneratorService {
             PdfWriter.getInstance(document, out);
             document.open();
 
-            // Header Perusahaan
-            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18);
+            // Panggil Header Dinamis
+            addHeaderCompanyInfo(document, company);
+
             Font normalFont = FontFactory.getFont(FontFactory.HELVETICA, 10);
             Font boldFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10);
-
-            Paragraph kompName = new Paragraph(company.getNamaPerusahaan() != null ? company.getNamaPerusahaan() : "RENTAL ALAT", titleFont);
-            kompName.setAlignment(Element.ALIGN_CENTER);
-            document.add(kompName);
-
-            Paragraph kompAddress = new Paragraph(company.getAlamat() != null ? company.getAlamat() : "-", normalFont);
-            kompAddress.setAlignment(Element.ALIGN_CENTER);
-            document.add(kompAddress);
-
-            Paragraph kompContact = new Paragraph("Telp: " + (company.getTelepon() != null ? company.getTelepon() : "-") + " | Email: " + (company.getEmail() != null ? company.getEmail() : "-"), normalFont);
-            kompContact.setAlignment(Element.ALIGN_CENTER);
-            document.add(kompContact);
-
-            document.add(new Paragraph("\n----------------------------------------------------------------------------------------------------------------------------------\n"));
 
             // Judul Dokumen
             Paragraph docTitle = new Paragraph("INVOICE / BUKTI SEWA", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 14));
@@ -85,13 +109,18 @@ public class PdfGeneratorService {
             Paragraph footer = new Paragraph("Catatan: " + (order.getCatatan() != null ? order.getCatatan() : "-"), normalFont);
             document.add(footer);
 
-            Paragraph companyFooter = new Paragraph("\n\n" + (company.getCatatanFooterInvoice() != null ? company.getCatatanFooterInvoice() : "Terima kasih telah mempercayakan kebutuhan sewa Anda kepada kami."), normalFont);
+            // Footer Dinamis dari Database Company Profile
+            String customFooter = company.getCatatanFooterInvoice() != null
+                    ? company.getCatatanFooterInvoice()
+                    : "Terima kasih telah mempercayakan kebutuhan sewa Anda kepada kami.";
+
+            Paragraph companyFooter = new Paragraph("\n\n" + customFooter, FontFactory.getFont(FontFactory.HELVETICA_OBLIQUE, 9));
             companyFooter.setAlignment(Element.ALIGN_CENTER);
             document.add(companyFooter);
 
             document.close();
         } catch (DocumentException e) {
-            throw new RuntimeException("Gagal menghasilkan file PDF: " + e.getMessage());
+            throw new RuntimeException("Gagal menghasilkan file PDF Invoice: " + e.getMessage());
         }
 
         return out.toByteArray();
@@ -101,8 +130,7 @@ public class PdfGeneratorService {
         OrderSewa order = orderSewaRepository.findById(orderId)
                 .orElseThrow(() -> new RuntimeException("Order sewa tidak ditemukan"));
 
-        CompanyProfile company = companyProfileRepository.findAll().stream().findFirst()
-                .orElseGet(CompanyProfile::new);
+        CompanyProfile company = getCompanyProfile();
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Document document = new Document(PageSize.A4);
@@ -111,25 +139,11 @@ public class PdfGeneratorService {
             PdfWriter.getInstance(document, out);
             document.open();
 
-            // Font Styling
-            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16);
+            // Panggil Header Dinamis
+            addHeaderCompanyInfo(document, company);
+
             Font normalFont = FontFactory.getFont(FontFactory.HELVETICA, 10);
             Font boldFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10);
-
-            // Header Perusahaan
-            Paragraph kompName = new Paragraph(company.getNamaPerusahaan() != null ? company.getNamaPerusahaan() : "RENTAL ALAT", titleFont);
-            kompName.setAlignment(Element.ALIGN_CENTER);
-            document.add(kompName);
-
-            Paragraph kompAddress = new Paragraph(company.getAlamat() != null ? company.getAlamat() : "-", normalFont);
-            kompAddress.setAlignment(Element.ALIGN_CENTER);
-            document.add(kompAddress);
-
-            Paragraph kompContact = new Paragraph("Telp: " + (company.getTelepon() != null ? company.getTelepon() : "-") + " | Email: " + (company.getEmail() != null ? company.getEmail() : "-"), normalFont);
-            kompContact.setAlignment(Element.ALIGN_CENTER);
-            document.add(kompContact);
-
-            document.add(new Paragraph("\n----------------------------------------------------------------------------------------------------------------------------------\n"));
 
             // Judul Dokumen Surat Jalan
             Paragraph docTitle = new Paragraph("SURAT JALAN / BUKTI PENGIRIMAN", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 14));
@@ -160,7 +174,7 @@ public class PdfGeneratorService {
 
             document.add(new Paragraph("\n\n"));
 
-            // Tabel Tanda Tangan (Penerima di Kiri, Owner/Pengirim di Kanan)
+            // Tabel Tanda Tangan
             PdfPTable signTable = new PdfPTable(2);
             signTable.setWidthPercentage(100);
             signTable.setWidths(new float[]{1f, 1f});
@@ -173,11 +187,11 @@ public class PdfGeneratorService {
             leftCell.addElement(new Paragraph("(......................................)", normalFont));
             signTable.addCell(leftCell);
 
-            // Kolom Kanan: Hormat Kami / Tanda Tangan Owner
+            // Kolom Kanan: Tanda Tangan Owner (Mengambil dari CompanyProfile)
             PdfPCell rightCell = new PdfPCell();
             rightCell.setBorder(PdfPCell.NO_BORDER);
             rightCell.setHorizontalAlignment(Element.ALIGN_CENTER);
-            rightCell.addElement(new Paragraph("Hormat Kami,\n" + company.getNamaPerusahaan() + "\n\n", normalFont));
+            rightCell.addElement(new Paragraph("Hormat Kami,\n" + (company.getNamaPerusahaan() != null ? company.getNamaPerusahaan() : "") + "\n\n", normalFont));
 
             if (company.getSignatureUrl() != null && !company.getSignatureUrl().isEmpty()) {
                 try {
@@ -196,7 +210,7 @@ public class PdfGeneratorService {
 
             document.add(signTable);
 
-            // Footer Surat Jalan Kustom dari Company Profile
+            // Footer Surat Jalan Dinamis dari Company Profile
             document.add(new Paragraph("\n\n"));
             String customFooter = company.getCatatanFooterSuratJalan() != null
                     ? company.getCatatanFooterSuratJalan()
